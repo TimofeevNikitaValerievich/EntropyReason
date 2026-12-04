@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Development tools
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+.vscode/
+
+# Environment variables
+.env
+.env.*
+
+# Datasets and generated artifacts
+data/raw/
+data/processed/
+artifacts/
+checkpoints/
+.cache/
+
+# Model weights
+*.safetensors
+*.pt
+*.pth
+*.gguf
+*.ckpt
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
