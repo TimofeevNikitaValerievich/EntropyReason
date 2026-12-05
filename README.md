@@ -34,6 +34,41 @@ probability of reasoning failure.
 - Machine learning-based error prediction
 - Adaptive test-time computation
 
+## Dataset
+
+The initial experiments use
+[GSM8K](https://github.com/openai/grade-school-math),
+a benchmark of multi-step mathematical word problems.
+
+The initial experimental subset contains:
+
+| Split | Problems |
+| --- | ---: |
+| Train | 200 |
+| Validation | 50 |
+| Test | 100 |
+
+The training and validation subsets are sampled from the
+original GSM8K training split. The test subset is sampled
+from the original test split.
+
+A fixed random seed is used for reproducibility.
+Reference solutions are not included in LLM prompts.
+
+### Dataset Preparation
+
+Download `train.jsonl` and `test.jsonl` from the official
+GSM8K repository and place them in `data/raw/gsm8k/`.
+
+Run:
+
+```bash
+python src/math_dataset.py
+```
+
+The processed experimental splits are saved to
+`data/processed/`.
+
 ## Technology Stack
 
 - Python 3.12
@@ -137,10 +172,21 @@ EntropyReason/
 ├── models/
 ├── src/
 │   ├── inference.py
+│   ├── math_dataset.py
 │   └── uncertainty.py
 ├── tests/
-│   └── test_uncertainty.py
+│   │── test_uncertainty.py
+│   └── test_math_dataset.py
 ├── artifacts/
+├── data/
+│   ├── processed/
+│   │   │── test.jsonl
+│   │   │── train.jsonl
+│   │   └── validation.jsonl
+│   └── raw/
+│        └── gsm8k/
+│            ├── test.jsonl
+│            └── train.jsonl
 ├── .gitignore
 ├── requirements.txt
 └── README.md
@@ -159,7 +205,8 @@ version control.
 - [x] Extended uncertainty metrics
 - [x] Token-level metrics export
 - [x] Unit tests for uncertainty metrics
-- [ ] Mathematical reasoning datasets
+- [x] Mathematical reasoning datasets
+- [x] Reproducible dataset splitting
 - [ ] Automated answer evaluation
 - [ ] Reasoning trajectory collection
 - [ ] Exploratory data analysis
@@ -172,6 +219,7 @@ version control.
 
 - [Detecting hallucinations in large language models using semantic entropy](https://doi.org/10.1038/s41586-024-07421-0)
 - [Scaling LLM Test-Time Compute Optimally Can be More Effective than Scaling Parameters for Reasoning](https://arxiv.org/abs/2408.03314)
+- [Training Verifiers to Solve Math Word Problems](https://arxiv.org/abs/2110.14168)
 
 ## Project Status
 
