@@ -1,102 +1,263 @@
 # EntropyReason
 
-Uncertainty-Aware Adaptive Reasoning in Large Language Models.
+**Uncertainty-Aware Adaptive Reasoning in Large Language Models**
 
-## Overview
+## 1. Research Motivation
 
-EntropyReason is a research-oriented machine learning project
-investigating the relationship between token-level uncertainty
-and the correctness of LLM reasoning.
+Large language models can produce convincing but incorrect
+reasoning while exhibiting high token-level confidence.
 
-The primary objective is to develop an adaptive inference strategy
-that allocates computational resources based on the estimated
-probability of reasoning failure.
+EntropyReason investigates whether uncertainty signals observed
+during autoregressive generation can predict reasoning failures
+and improve the allocation of inference-time computational
+resources.
 
-## Research Questions
+The primary objective is to investigate the relationship between
+token-level uncertainty, answer correctness, and computational cost.
 
-- Can token-level uncertainty predict reasoning errors?
-- Are entropy dynamics more informative than aggregate entropy?
-- How early can reasoning failures be detected?
-- Can uncertainty-aware inference reduce computational costs
-  without significantly affecting accuracy?
+## 2. Research Hypotheses
 
-## Methodology
+- **H1:** Token-level uncertainty metrics contain information
+  about the probability of reasoning failure.
+- **H2:** Temporal characteristics of uncertainty trajectories
+  provide additional predictive information beyond their
+  aggregate statistics.
+- **H3:** Uncertainty-aware adaptive inference can improve
+  the accuracy–computation trade-off compared with
+  fixed-budget generation strategies.
 
-- Open-weight large language models
-- Token-level probability distributions
-- Token-level uncertainty metrics:
-  - Shannon entropy
-  - Normalized entropy
-  - Negative log-likelihood (NLL)
-  - Maximum token probability
-  - Top-two probability margin
-- Statistical analysis of reasoning trajectories
-- Machine learning-based error prediction
-- Adaptive test-time computation
+These hypotheses are subject to experimental validation.
 
-## Dataset
+## 3. Mathematical Framework
+
+### Autoregressive Generation
+
+At generation step $t$, a language model estimates the conditional
+probability distribution of the next token:
+
+$$
+p_{t,i} =
+P(X_t=i \mid x_1,\ldots,x_{t-1})
+$$
+
+The probability distribution is obtained from the model logits
+using the softmax transformation:
+
+$$
+p_{t,i} =
+\frac{\exp(z_{t,i})}
+{\sum_{j=1}^{V}\exp(z_{t,j})}
+$$
+
+where $V$ is the dimensionality of the model's output space.
+
+### Shannon Entropy
+
+Token-level uncertainty is measured using Shannon entropy:
+
+$$
+H_t = -\sum_{i=1}^{V}p_{t,i}\ln p_{t,i}
+$$
+
+A generation of length $T$ produces an entropy trajectory:
+
+$$
+\mathbf{H}=(H_1,H_2,\ldots,H_T)
+$$
+
+Entropy measures uncertainty over possible next tokens,
+rather than the probability of semantic or mathematical error.
+
+### Additional Uncertainty Metrics
+
+Normalized entropy:
+
+$$
+\widetilde{H}_t=\frac{H_t}{\ln V}
+$$
+
+Negative log-likelihood of the generated token $k_t$:
+
+$$
+S_t=-\ln p_{t,k_t}
+$$
+
+Maximum token probability:
+
+$$
+P_t^{\max}=\max_i p_{t,i}
+$$
+
+Top-two probability margin:
+
+$$
+M_t=p_{t,(1)}-p_{t,(2)}
+$$
+
+All metrics are computed from raw model logits before
+temperature scaling and sampling transformations.
+
+Normalized entropy is a rescaled version of Shannon entropy
+and does not provide independent information for a fixed vocabulary.
+
+### Reasoning Failure Prediction
+
+Let $\mathbf{x}$ denote the features extracted from an observed
+uncertainty trajectory.
+
+The proposed prediction task is formulated as:
+
+$$
+\widehat{r}(\mathbf{x}) =
+\widehat{P}(Y=1\mid\mathbf{x})
+$$
+
+where $Y=1$ represents an unsuccessful generation and
+$Y=0$ represents a completed generation with a correct answer.
+
+The incremental predictive value of uncertainty features
+will be evaluated against non-uncertainty baselines,
+including generated sequence length.
+
+### Adaptive Inference
+
+The long-term objective is to minimize the expected
+computational cost of an inference policy $\pi$:
+
+$$
+\min_{\pi}\mathbb{E}[C_{\pi}(X)]
+$$
+
+subject to:
+
+$$
+\mathbb{E}[A_{\pi}(X)]\geq A_{\min}
+$$
+
+where $C_{\pi}(X)$ represents computational cost,
+$A_{\pi}(X)$ indicates answer correctness, and
+$A_{\min}$ is the required accuracy.
+
+## 4. Experimental Methodology
+
+### Language Model
+
+Initial experiments use
+[Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B)
+with frozen pretrained weights.
+
+| Parameter | Value |
+| --- | --- |
+| Model | Qwen3-0.6B |
+| Precision | BF16 on supported hardware |
+| Quantization | None |
+| Thinking mode | Enabled |
+| Temperature | 0.6 |
+| Top-p | 0.95 |
+| Top-k | 20 |
+| Random seed | 42 for the initial demo |
+
+### Dataset
 
 The initial experiments use
 [GSM8K](https://github.com/openai/grade-school-math),
 a benchmark of multi-step mathematical word problems.
 
-The initial experimental subset contains:
-
-| Split | Problems |
+| Split | Number of problems |
 | --- | ---: |
-| Train | 200 |
+| Training | 200 |
 | Validation | 50 |
 | Test | 100 |
+| Total | 350 |
 
-The training and validation subsets are sampled from the
-original GSM8K training split. The test subset is sampled
-from the original test split.
+Training and validation subsets are sampled from the original
+GSM8K training split. The test subset is sampled from the
+original test split.
 
-A fixed random seed is used for reproducibility.
-Reference solutions are not included in LLM prompts.
+These subsets are intended for training and evaluating the
+failure prediction model, not for fine-tuning Qwen3.
 
-### Dataset Preparation
+Reference solutions are excluded from LLM prompts.
 
-Download `train.jsonl` and `test.jsonl` from the official
-GSM8K repository and place them in `data/raw/gsm8k/`.
+### Answer Evaluation
 
-Run:
+The evaluator separates reasoning content from the final response
+and extracts a numerical answer from a LaTeX `\boxed{}` expression.
 
-```bash
-python src/math_dataset.py
-```
+Numerical answers are compared using exact decimal arithmetic.
 
-The processed experimental splits are saved to
-`data/processed/`.
+| Status | Definition |
+| --- | --- |
+| `correct` | Completed generation with a correct answer |
+| `incorrect` | Completed generation with an incorrect answer |
+| `incomplete` | Generation stopped without an EOS token |
+| `unparseable` | Completed generation without a valid extracted answer |
 
-## Technology Stack
+The evaluation protocol distinguishes mathematical answer
+correctness from generation completeness and format compliance.
+
+Individual reasoning steps are not verified.
+
+## 5. Experimental Results
+
+### Preliminary Single-Problem Experiment
+
+The initial experiment investigated token-level entropy during
+the solution of a simple arithmetic word problem involving
+a percentage discount followed by sales tax.
+
+The reference answer was:
+
+$$
+120(1-0.2)(1+0.1)=105.6
+$$
+
+| Metric | Observed value |
+| --- | ---: |
+| Generated tokens | 512 |
+| Output dimensionality | 151,936 |
+| Mean entropy | 0.3617 nats |
+| Maximum entropy | 2.1720 nats |
+| Peak allocated GPU memory | 1.49 GiB |
+| Generation budget reached | Yes |
+
+The model obtained the correct numerical result within
+its reasoning but continued generating verification steps
+until the token budget was exhausted.
+
+This observation illustrates a potential source of
+computational inefficiency in reasoning models.
+
+However, a single generation cannot establish whether
+uncertainty signals predict reasoning failures or whether
+early termination would preserve answer accuracy.
+
+This experiment preceded the standardized answer evaluation
+protocol and is not included in the benchmark results.
+
+## 6. Limitations
+
+- Token-level uncertainty is not equivalent to semantic uncertainty.
+- A low-entropy generation can contain incorrect reasoning.
+- High entropy can reflect multiple valid linguistic alternatives.
+- Strict answer extraction may reject mathematically valid
+  but differently formatted responses.
+- GSM8K contamination in LLM pretraining cannot be ruled out.
+- Initial experiments are limited to one small language model.
+
+## 7. Reproducibility
+
+### Environment
 
 - Python 3.12
-- PyTorch
-- CUDA
+- PyTorch with CUDA support
 - Hugging Face Transformers
 - Matplotlib
 - pytest
 
-## Getting Started
+Create a virtual environment and activate it.
 
-### Environment Setup
-
-Create and activate a virtual environment:
-
-```bash
-python -m venv .venv
-```
-
-For Windows (PowerShell):
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-### Installation
-
-Install PyTorch with CUDA 12.8 support:
+Install the CUDA-enabled PyTorch build:
 
 ```bash
 python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
@@ -108,120 +269,70 @@ Install the remaining dependencies:
 python -m pip install -r requirements.txt
 ```
 
-### Model Setup
+### Model and Dataset Setup
 
-Download the model files from the official
-[Qwen3-0.6B repository](https://huggingface.co/Qwen/Qwen3-0.6B/tree/main).
+Download the model files from the
+[Qwen3-0.6B repository](https://huggingface.co/Qwen/Qwen3-0.6B/tree/main)
+and place them in `models/Qwen3-0.6B/`.
 
-Place them in the following directory:
+Download the original GSM8K `train.jsonl` and `test.jsonl`
+files into `data/raw/gsm8k/`.
 
-```text
-models/
-└── Qwen3-0.6B/
-    ├── config.json
-    ├── generation_config.json
-    ├── merges.txt
-    ├── model.safetensors
-    ├── tokenizer.json
-    ├── tokenizer_config.json
-    └── vocab.json
+Prepare the experimental subsets:
+
+```bash
+python src/math_dataset.py
 ```
 
-The model is loaded locally without requiring an internet
-connection during inference.
-
-### Run the Inference Demo
+Run the inference demonstration:
 
 ```bash
 python src/inference.py
 ```
 
-The inference pipeline:
-
-1. Loads the pretrained language model.
-2. Generates a reasoning trajectory.
-3. Extracts raw token-level logits.
-4. Computes Shannon entropy for each generation step.
-5. Visualizes the entropy trajectory.
-
-The resulting plot is saved to:
-
-```text
-artifacts/entropy_trajectory.png
-```
-
-Token-level uncertainty metrics are exported to
-`artifacts/token_metrics.csv` for further statistical analysis.
-
-### Running Tests
+Run the unit tests:
 
 ```bash
 python -m pytest -v
 ```
 
-Unit tests validate uncertainty metrics against analytically
-known probability distributions and verify computational
-consistency across different chunk sizes.
-
-## Project Structure
-
-## Project Structure
+### Project Structure
 
 ```text
 EntropyReason/
-├── models/
 ├── src/
 │   ├── inference.py
+│   ├── uncertainty.py
 │   ├── math_dataset.py
-│   └── uncertainty.py
+│   └── evaluation.py
 ├── tests/
-│   │── test_uncertainty.py
-│   └── test_math_dataset.py
-├── artifacts/
+│   ├── test_uncertainty.py
+│   ├── test_math_dataset.py
+│   └── test_evaluation.py
+├── models/
 ├── data/
-│   ├── processed/
-│   │   │── test.jsonl
-│   │   │── train.jsonl
-│   │   └── validation.jsonl
-│   └── raw/
-│        └── gsm8k/
-│            ├── test.jsonl
-│            └── train.jsonl
-├── .gitignore
+├── artifacts/
 ├── requirements.txt
+├── .gitignore
 └── README.md
 ```
 
-Model weights and generated artifacts are excluded from
-version control.
+Local model weights, raw datasets, and temporary experimental
+artifacts are excluded from version control.
 
-## Current Progress
+## 8. References
 
-- [x] Project initialization
-- [x] Local LLM inference
-- [x] Raw logits extraction
-- [x] Token-level Shannon entropy
-- [x] Entropy trajectory visualization
-- [x] Extended uncertainty metrics
-- [x] Token-level metrics export
-- [x] Unit tests for uncertainty metrics
-- [x] Mathematical reasoning datasets
-- [x] Reproducible dataset splitting
-- [ ] Automated answer evaluation
-- [ ] Reasoning trajectory collection
-- [ ] Exploratory data analysis
-- [ ] Reasoning failure prediction
-- [ ] Adaptive inference strategy
-- [ ] Experimental evaluation
-- [ ] Statistical hypothesis testing
+1. Kuhn et al. (2023).
+   [Semantic Uncertainty: Linguistic Invariances for Uncertainty Estimation in Natural Language Generation](https://arxiv.org/abs/2302.09664).
 
-## Related Work
+2. Farquhar et al. (2024).
+   [Detecting Hallucinations in Large Language Models Using Semantic Entropy](https://doi.org/10.1038/s41586-024-07421-0).
 
-- [Detecting hallucinations in large language models using semantic entropy](https://doi.org/10.1038/s41586-024-07421-0)
-- [Scaling LLM Test-Time Compute Optimally Can be More Effective than Scaling Parameters for Reasoning](https://arxiv.org/abs/2408.03314)
-- [Training Verifiers to Solve Math Word Problems](https://arxiv.org/abs/2110.14168)
+3. Snell et al. (2024).
+   [Scaling LLM Test-Time Compute Optimally Can Be More Effective than Scaling Parameters for Reasoning](https://arxiv.org/abs/2408.03314).
 
-## Project Status
+4. Cobbe et al. (2021).
+   [Training Verifiers to Solve Math Word Problems](https://arxiv.org/abs/2110.14168).
 
-Under active development. Research hypotheses have not yet
-been experimentally validated.
+5. Yang et al. (2025).
+   [Qwen3 Technical Report](https://arxiv.org/abs/2505.09388).

@@ -8,6 +8,14 @@ import csv
 
 from uncertainty import compute_token_metrics
 
+from evaluation import (
+    StopReason,
+    build_math_prompt,
+    evaluate_answer,
+    extract_final_token_ids,
+    get_stop_reason,
+)
+
 MODEL_NAME = "Qwen/Qwen3-0.6B"
 SEED = 42
 MAX_NEW_TOKENS = 1024
@@ -20,6 +28,8 @@ class GenerationResult:
     text: str
     token_ids: torch.Tensor
     logits: torch.Tensor
+    final_text: str | None
+    stop_reason: StopReason
 
 
 def load_model(model_path: Path = MODEL_PATH):
@@ -109,11 +119,38 @@ def generate(
         skip_special_tokens=True,
     )
 
+    generated_ids = token_ids.tolist()
+
+    stop_reason = get_stop_reason(
+        generated_ids,
+        model.generation_config.eos_token_id,
+        max_new_tokens,
+    )
+
+    end_think_id = tokenizer.convert_tokens_to_ids("</think>")
+
+    final_ids = extract_final_token_ids(
+        generated_ids,
+        end_think_id,
+    )
+
+    final_text = (
+        tokenizer.decode(
+            final_ids,
+            skip_special_tokens=True,
+        ).strip()
+        if final_ids is not None
+        else None
+    )
+
     return GenerationResult(
         text=generated_text,
         token_ids=token_ids,
         logits=logits,
+        final_text=final_text,
+        stop_reason=stop_reason,
     )
+
 
 
 def compute_entropy(logits: torch.Tensor) -> torch.Tensor:
@@ -204,13 +241,23 @@ def main() -> None:
 
     model, tokenizer = load_model()
 
-    prompt = (
-        "A store reduces a $120 item by 20%, "
-        "then adds 10% sales tax. "
-        "What is the final price?"
+    question = (
+    "A store reduces a $120 item by 20%, "
+    "then adds 10% sales tax. "
+    "What is the final price?"
     )
 
+    reference_answer = "105.6"
+
+    prompt = build_math_prompt(question)
+
     result = generate(model, tokenizer, prompt)
+
+    evaluation = evaluate_answer(
+    result.final_text,
+    reference_answer,
+    result.stop_reason,
+    )
 
     metrics = compute_token_metrics(
     result.logits,
@@ -221,6 +268,12 @@ def main() -> None:
 
     print(f"\nPrompt:\n{prompt}")
     print(f"\nGenerated text:\n{result.text}")
+    print(f"\nFinal response: {result.final_text}")
+    print(f"Reference answer: {reference_answer}")
+    print(f"Predicted answer: {evaluation.predicted_answer}")
+    print(f"Stop reason: {result.stop_reason}")
+    print(f"Evaluation status: {evaluation.status}")
+    print(f"Correct: {evaluation.is_correct}")
 
     print(f"\nDevice: {model.device}")
     print(f"Model dtype: {model.dtype}")
@@ -232,8 +285,8 @@ def main() -> None:
         f"Peak allocated VRAM: "
         f"{torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB"
     )
-
-    if len(result.token_ids) == MAX_NEW_TOKENS:
+    
+    if result.stop_reason == "length":
         print("Warning: generation token budget reached.")
 
     save_token_metrics(result, metrics, tokenizer)
