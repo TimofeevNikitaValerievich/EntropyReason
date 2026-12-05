@@ -237,12 +237,92 @@ protocol and is not included in the benchmark results.
 
 ### GSM8K Pilot Experiment
 
-A preliminary experiment was conducted on ten problems
-from the GSM8K training subset using Qwen3-0.6B.
+A pilot experiment was conducted on ten problems from
+the GSM8K training subset using Qwen3-0.6B with a
+generation budget of 1,024 new tokens.
 
-The generation budget was limited to 1,024 new tokens per
-problem. Token-level uncertainty metrics, answer evaluation
-statuses, and computational measurements were collected.
+| Metric | Observed value |
+| --- | ---: |
+| Evaluated problems | 10 |
+| Correct answers | 7 |
+| Incorrect answers | 0 |
+| Incomplete generations | 3 |
+| Unparseable answers | 0 |
+| Overall accuracy | 70% |
+| Conditional accuracy | 100% |
+| Truncation rate | 30% |
+| Mean generated tokens | 841.8 |
+| Mean generation time | 21.28 s |
+
+#### Token-Level Entropy
+
+![Entropy trajectory](results/pilot_train_1024/entropy_first_problem.png)
+
+*Figure 1. Shannon entropy during a successful generation.*
+
+#### Uncertainty and Generation Outcomes
+
+Sequence-level uncertainty statistics were compared
+between successful and incomplete generations.
+
+| Metric | Correct | Incomplete |
+| --- | ---: | ---: |
+| Number of observations | 7 | 3 |
+| Mean entropy | 0.3081 | 0.4723 |
+| Mean maximum entropy | 2.4529 | 2.8106 |
+| Mean entropy standard deviation | 0.4480 | 0.5878 |
+| Mean absolute entropy change | 0.3459 | 0.4295 |
+| Mean maximum token probability | 0.8891 | 0.8408 |
+
+To investigate early failure prediction, uncertainty was
+also evaluated over a fixed prefix of the generation:
+
+$$
+\overline{H}_k = \frac{1}{k}\sum_{t=1}^{k} H_t
+$$
+
+![Early uncertainty analysis](results/pilot_train_1024/pilot_entropy_comparison.png)
+
+*Figure 2. Mean entropy over the first 256 tokens and
+exploratory ROC-AUC across generation prefixes.*
+
+| Observed prefix | ROC-AUC |
+| --- | ---: |
+| Full generation | 0.7143 |
+| First 128 tokens | 0.8095 |
+| First 256 tokens | 1.0000 |
+| First 384 tokens | 0.9524 |
+
+Mean entropy over the first 256 tokens perfectly separated
+successful and incomplete generations within the pilot sample.
+
+However, this result is exploratory. The sample contains
+only ten observations, all observed failures are truncations,
+and prefix lengths were explored after observing outcomes.
+
+No conclusions regarding out-of-sample predictive performance
+or mathematical error detection can yet be drawn.
+
+#### Preliminary Findings
+
+- Incomplete generations exhibited higher average uncertainty.
+- Early uncertainty signals may contain information about
+  subsequent generation failure.
+- Two of the three incomplete generations contained the
+  reference numerical answer within their reasoning.
+- Additional reasoning does not necessarily produce a
+  successful final response within a fixed token budget.
+
+The pilot motivates a larger experiment with a higher
+generation budget and independent evaluation subsets.
+
+The complete exploratory analysis is available in
+[pilot_analysis.ipynb](notebooks/pilot_analysis.ipynb).
+
+Experimental metadata:
+[configuration](results/pilot_train_1024/manifest.json) and
+[summary](results/pilot_train_1024/summary.json).
+
 
 #### Example Entropy Trajectory
 
@@ -280,6 +360,10 @@ than establish statistically reliable conclusions.
 - Hugging Face Transformers
 - Matplotlib
 - pytest
+- NumPy
+- pandas
+- scikit-learn
+- Jupyter
 
 Create a virtual environment and activate it.
 
@@ -338,6 +422,8 @@ python -m pytest -v
 
 ### Project Structure
 
+### Project Structure
+
 ```text
 EntropyReason/
 ├── src/
@@ -346,15 +432,18 @@ EntropyReason/
 │   ├── math_dataset.py
 │   ├── evaluation.py
 │   └── collect_trajectories.py
+├── notebooks/
+│   └── pilot_analysis.ipynb
 ├── tests/
 │   ├── test_uncertainty.py
 │   ├── test_math_dataset.py
 │   ├── test_evaluation.py
 │   └── test_collect_trajectories.py
-├── results/          # Published experimental results
-├── artifacts/        # Local experimental observations
-├── models/           # Local pretrained models
-├── data/             # Local datasets
+├── results/
+│   └── pilot_train_1024/
+├── artifacts/
+├── models/
+├── data/
 ├── requirements.txt
 ├── .gitignore
 └── README.md
@@ -362,6 +451,7 @@ EntropyReason/
 
 Model weights, local datasets, and intermediate artifacts
 are excluded from version control.
+
 
 ## 8. References
 
