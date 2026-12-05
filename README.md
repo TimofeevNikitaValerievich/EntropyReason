@@ -24,7 +24,12 @@ probability of reasoning failure.
 
 - Open-weight large language models
 - Token-level probability distributions
-- Information-theoretic uncertainty metrics
+- Token-level uncertainty metrics:
+  - Shannon entropy
+  - Normalized entropy
+  - Negative log-likelihood (NLL)
+  - Maximum token probability
+  - Top-two probability margin
 - Statistical analysis of reasoning trajectories
 - Machine learning-based error prediction
 - Adaptive test-time computation
@@ -36,6 +41,7 @@ probability of reasoning failure.
 - CUDA
 - Hugging Face Transformers
 - Matplotlib
+- pytest
 
 ## Getting Started
 
@@ -109,14 +115,32 @@ The resulting plot is saved to:
 artifacts/entropy_trajectory.png
 ```
 
+Token-level uncertainty metrics are exported to
+`artifacts/token_metrics.csv` for further statistical analysis.
+
+### Running Tests
+
+```bash
+python -m pytest -v
+```
+
+Unit tests validate uncertainty metrics against analytically
+known probability distributions and verify computational
+consistency across different chunk sizes.
+
+## Project Structure
+
 ## Project Structure
 
 ```text
 EntropyReason/
-├── models/              # Local model weights
+├── models/
 ├── src/
-│   └── inference.py     # LLM inference pipeline
-├── artifacts/           # Generated experimental artifacts
+│   ├── inference.py
+│   └── uncertainty.py
+├── tests/
+│   └── test_uncertainty.py
+├── artifacts/
 ├── .gitignore
 ├── requirements.txt
 └── README.md
@@ -132,7 +156,9 @@ version control.
 - [x] Raw logits extraction
 - [x] Token-level Shannon entropy
 - [x] Entropy trajectory visualization
-- [ ] Extended uncertainty metrics
+- [x] Extended uncertainty metrics
+- [x] Token-level metrics export
+- [x] Unit tests for uncertainty metrics
 - [ ] Mathematical reasoning datasets
 - [ ] Automated answer evaluation
 - [ ] Reasoning trajectory collection

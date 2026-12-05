@@ -4,7 +4,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+import csv
 
+from uncertainty import compute_token_metrics
 
 MODEL_NAME = "Qwen/Qwen3-0.6B"
 SEED = 42
@@ -146,6 +148,54 @@ def plot_entropy(entropy: torch.Tensor) -> None:
 
     plt.show()
 
+def save_token_metrics(
+    result: GenerationResult,
+    metrics: dict[str, torch.Tensor],
+    tokenizer,
+) -> None:
+
+    output_dir = PROJECT_ROOT / "artifacts"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    output_path = output_dir / "token_metrics.csv"
+
+    tokens = tokenizer.convert_ids_to_tokens(
+        result.token_ids.tolist()
+    )
+
+    with output_path.open(
+        "w",
+        newline="",
+        encoding="utf-8-sig",
+    ) as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=[
+                "position",
+                "token_id",
+                "token",
+                *metrics.keys(),
+            ],
+        )
+
+        writer.writeheader()
+
+        for i, token in enumerate(tokens):
+            writer.writerow(
+                {
+                    "position": i + 1,
+                    "token_id": result.token_ids[i].item(),
+                    "token": token,
+                    **{
+                        name: values[i].item()
+                        for name, values in metrics.items()
+                    },
+                }
+            )
+
+    print(f"\nToken metrics saved to: {output_path}")
+
 
 def main() -> None:
     torch.manual_seed(SEED)
@@ -161,7 +211,13 @@ def main() -> None:
     )
 
     result = generate(model, tokenizer, prompt)
-    entropy = compute_entropy(result.logits)
+
+    metrics = compute_token_metrics(
+    result.logits,
+    result.token_ids,
+    )
+
+    entropy = metrics["entropy"]
 
     print(f"\nPrompt:\n{prompt}")
     print(f"\nGenerated text:\n{result.text}")
@@ -180,6 +236,7 @@ def main() -> None:
     if len(result.token_ids) == MAX_NEW_TOKENS:
         print("Warning: generation token budget reached.")
 
+    save_token_metrics(result, metrics, tokenizer)
     plot_entropy(entropy)
 
 
