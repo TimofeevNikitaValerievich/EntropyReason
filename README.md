@@ -235,6 +235,32 @@ early termination would preserve answer accuracy.
 This experiment preceded the standardized answer evaluation
 protocol and is not included in the benchmark results.
 
+### GSM8K Pilot Experiment
+
+A preliminary experiment was conducted on ten problems
+from the GSM8K training subset using Qwen3-0.6B.
+
+The generation budget was limited to 1,024 new tokens per
+problem. Token-level uncertainty metrics, answer evaluation
+statuses, and computational measurements were collected.
+
+#### Example Entropy Trajectory
+
+![Entropy trajectory of the first pilot problem](results/pilot_train_1024/entropy_first_problem.png)
+
+*Figure 1. Token-level Shannon entropy for the first problem
+in the pilot subset.*
+
+The experimental configuration and numerical results are
+available in:
+
+- [Experiment configuration](results/pilot_train_1024/manifest.json)
+- [Experimental summary](results/pilot_train_1024/summary.json)
+
+The pilot experiment is intended to validate the experimental
+pipeline and identify methodological limitations rather
+than establish statistically reliable conclusions.
+
 ## 6. Limitations
 
 - Token-level uncertainty is not equivalent to semantic uncertainty.
@@ -268,6 +294,18 @@ Install the remaining dependencies:
 ```bash
 python -m pip install -r requirements.txt
 ```
+### Run the Pilot Experiment
+
+```bash
+python src/collect_trajectories.py
+```
+
+Experimental observations are saved after each generation.
+Interrupted experiments can be resumed provided that the
+model, dataset, source code, and run configuration remain
+unchanged.
+
+Aggregated results and figures are stored in `results/`.
 
 ### Model and Dataset Setup
 
@@ -298,27 +336,32 @@ python -m pytest -v
 
 ### Project Structure
 
+### Project Structure
+
 ```text
 EntropyReason/
 ├── src/
 │   ├── inference.py
 │   ├── uncertainty.py
 │   ├── math_dataset.py
-│   └── evaluation.py
+│   ├── evaluation.py
+│   └── collect_trajectories.py
 ├── tests/
 │   ├── test_uncertainty.py
 │   ├── test_math_dataset.py
-│   └── test_evaluation.py
-├── models/
-├── data/
-├── artifacts/
+│   ├── test_evaluation.py
+│   └── test_collect_trajectories.py
+├── results/          # Published experimental results
+├── artifacts/        # Local experimental observations
+├── models/           # Local pretrained models
+├── data/             # Local datasets
 ├── requirements.txt
 ├── .gitignore
 └── README.md
 ```
 
-Local model weights, raw datasets, and temporary experimental
-artifacts are excluded from version control.
+Model weights, local datasets, and intermediate artifacts
+are excluded from version control.
 
 ## 8. References
 

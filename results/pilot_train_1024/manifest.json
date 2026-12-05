@@ -1,0 +1,39 @@
+{
+  "split": "train",
+  "problem_ids": [
+    "gsm8k_train_05238",
+    "gsm8k_train_00912",
+    "gsm8k_train_00204",
+    "gsm8k_train_06074",
+    "gsm8k_train_02253",
+    "gsm8k_train_02006",
+    "gsm8k_train_01828",
+    "gsm8k_train_01143",
+    "gsm8k_train_06033",
+    "gsm8k_train_00839"
+  ],
+  "base_seed": 42,
+  "max_new_tokens": 1024,
+  "dataset_sha256": "fae5007104db0a0441d586d544a57c961e4d3b187efb7f6ba05425f489ec85a6",
+  "model_files_sha256": {
+    "config.json": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+    "generation_config.json": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2",
+    "merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+    "model.safetensors": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
+    "tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+    "tokenizer_config.json": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+    "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+  },
+  "source_sha256": {
+    "inference.py": "7ecf04de53751f2f51d1bb6be61de62364374364c343fe029e84321e5a2456a5",
+    "uncertainty.py": "8bc5955c1ab0d46e550b4a59dfdd2fda6e0321b1ad1eefc79d3fa6e7ead2bf58",
+    "evaluation.py": "de674d49fa7087d79e897205b0d54ffd7e547419747d8e063b4b76f43c52f9ca",
+    "collect_trajectories.py": "0739bbd4ce704759a003327e6d86145053d1a0eff76bae6df5ae0d42d5df0173"
+  },
+  "python": "3.12.6",
+  "torch": "2.9.1+cu128",
+  "transformers": "4.57.6",
+  "cuda": "12.8",
+  "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "dtype": "torch.bfloat16"
+}

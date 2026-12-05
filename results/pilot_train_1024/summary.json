@@ -1,0 +1,14 @@
+{
+  "n_problems": 10,
+  "status_counts": {
+    "correct": 7,
+    "incorrect": 0,
+    "incomplete": 3,
+    "unparseable": 0
+  },
+  "accuracy": 0.7,
+  "conditional_accuracy": 1.0,
+  "truncation_rate": 0.3,
+  "mean_generated_tokens": 841.8,
+  "mean_generation_seconds": 21.279987850005273
+}
