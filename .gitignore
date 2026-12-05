@@ -40,3 +40,6 @@ checkpoints/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local pretrained models
+models/

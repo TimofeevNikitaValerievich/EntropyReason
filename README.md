@@ -1,6 +1,6 @@
 # EntropyReason
 
-Uncertainty-aware adaptive reasoning in large language models.
+Uncertainty-Aware Adaptive Reasoning in Large Language Models.
 
 ## Overview
 
@@ -8,17 +8,17 @@ EntropyReason is a research-oriented machine learning project
 investigating the relationship between token-level uncertainty
 and the correctness of LLM reasoning.
 
-The project aims to develop an adaptive inference strategy
-that allocates additional computational resources based on
-the estimated probability of reasoning failure.
+The primary objective is to develop an adaptive inference strategy
+that allocates computational resources based on the estimated
+probability of reasoning failure.
 
 ## Research Questions
 
 - Can token-level uncertainty predict reasoning errors?
 - Are entropy dynamics more informative than aggregate entropy?
 - How early can reasoning failures be detected?
-- Can uncertainty-aware inference improve the trade-off
-  between accuracy and computational cost?
+- Can uncertainty-aware inference reduce computational costs
+  without significantly affecting accuracy?
 
 ## Methodology
 
@@ -31,15 +31,123 @@ the estimated probability of reasoning failure.
 
 ## Technology Stack
 
-Python, PyTorch, Hugging Face Transformers,
-NumPy, SciPy, scikit-learn.
+- Python 3.12
+- PyTorch
+- CUDA
+- Hugging Face Transformers
+- Matplotlib
 
-## Project Status
+## Getting Started
 
-Under active development.
+### Environment Setup
+
+Create and activate a virtual environment:
+
+```bash
+python -m venv .venv
+```
+
+For Windows (PowerShell):
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### Installation
+
+Install PyTorch with CUDA 12.8 support:
+
+```bash
+python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
+```
+
+Install the remaining dependencies:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+### Model Setup
+
+Download the model files from the official
+[Qwen3-0.6B repository](https://huggingface.co/Qwen/Qwen3-0.6B/tree/main).
+
+Place them in the following directory:
+
+```text
+models/
+└── Qwen3-0.6B/
+    ├── config.json
+    ├── generation_config.json
+    ├── merges.txt
+    ├── model.safetensors
+    ├── tokenizer.json
+    ├── tokenizer_config.json
+    └── vocab.json
+```
+
+The model is loaded locally without requiring an internet
+connection during inference.
+
+### Run the Inference Demo
+
+```bash
+python src/inference.py
+```
+
+The inference pipeline:
+
+1. Loads the pretrained language model.
+2. Generates a reasoning trajectory.
+3. Extracts raw token-level logits.
+4. Computes Shannon entropy for each generation step.
+5. Visualizes the entropy trajectory.
+
+The resulting plot is saved to:
+
+```text
+artifacts/entropy_trajectory.png
+```
+
+## Project Structure
+
+```text
+EntropyReason/
+├── models/              # Local model weights
+├── src/
+│   └── inference.py     # LLM inference pipeline
+├── artifacts/           # Generated experimental artifacts
+├── .gitignore
+├── requirements.txt
+└── README.md
+```
+
+Model weights and generated artifacts are excluded from
+version control.
+
+## Current Progress
+
+- [x] Project initialization
+- [x] Local LLM inference
+- [x] Raw logits extraction
+- [x] Token-level Shannon entropy
+- [x] Entropy trajectory visualization
+- [ ] Extended uncertainty metrics
+- [ ] Mathematical reasoning datasets
+- [ ] Automated answer evaluation
+- [ ] Reasoning trajectory collection
+- [ ] Exploratory data analysis
+- [ ] Reasoning failure prediction
+- [ ] Adaptive inference strategy
+- [ ] Experimental evaluation
+- [ ] Statistical hypothesis testing
 
 ## Related Work
 
-- [EDIS](https://arxiv.org/abs/2602.01288)
-- [CoRefine](https://arxiv.org/abs/2602.08948)
-- [Semantic Entropy](https://doi.org/10.1038/s41586-024-07421-0)
+- [Detecting hallucinations in large language models using semantic entropy](https://doi.org/10.1038/s41586-024-07421-0)
+- [Scaling LLM Test-Time Compute Optimally Can be More Effective than Scaling Parameters for Reasoning](https://arxiv.org/abs/2408.03314)
+
+## Project Status
+
+Under active development. Research hypotheses have not yet
+been experimentally validated.
