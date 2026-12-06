@@ -1,0 +1,7 @@
+{
+  "prefix": 256,
+  "low_budget": 1024,
+  "high_budget": 2048,
+  "threshold": 0.4096155603545459,
+  "rule": "continue_if_pending_and_mean_entropy_le_threshold"
+}

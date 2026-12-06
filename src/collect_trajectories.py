@@ -114,7 +114,13 @@ def summarize(records: list[dict]) -> dict:
     }
 
 
-def main() -> None:
+def main(
+    *,
+    run_name: str = RUN_NAME,
+    split: str = SPLIT,
+    limit: int = LIMIT,
+    max_new_tokens: int = MAX_NEW_TOKENS,
+) -> None:
     import matplotlib.pyplot as plt
     import torch
     import transformers
@@ -134,7 +140,7 @@ def main() -> None:
         PROJECT_ROOT
         / "data"
         / "processed"
-        / f"{SPLIT}.jsonl"
+        / f"{split}.jsonl"
     )
 
     with data_path.open(encoding="utf-8") as file:
@@ -142,14 +148,14 @@ def main() -> None:
             json.loads(line)
             for line in file
             if line.strip()
-        ][:LIMIT]
+        ][:limit]
 
     ids = [
         problem["problem_id"]
         for problem in problems
     ]
 
-    if len(ids) != LIMIT or len(set(ids)) != len(ids):
+    if len(ids) != limit or len(set(ids)) != len(ids):
         raise ValueError(
             "Unexpected dataset size or duplicate problem IDs."
         )
@@ -160,16 +166,16 @@ def main() -> None:
         PROJECT_ROOT
         / "artifacts"
         / "experiments"
-        / RUN_NAME
+        / run_name
     )
 
     records_dir = run_dir / "records"
 
     manifest = {
-        "split": SPLIT,
+        "split": split,
         "problem_ids": ids,
         "base_seed": BASE_SEED,
-        "max_new_tokens": MAX_NEW_TOKENS,
+        "max_new_tokens": max_new_tokens,
         "dataset_sha256": sha256_file(data_path),
         "model_files_sha256": {
             path.name: sha256_file(path)
@@ -235,7 +241,7 @@ def main() -> None:
             model,
             tokenizer,
             prompt,
-            max_new_tokens=MAX_NEW_TOKENS,
+            max_new_tokens=max_new_tokens,
         )
 
         torch.cuda.synchronize(model.device)
@@ -260,7 +266,7 @@ def main() -> None:
 
         record = {
             "problem_id": problem_id,
-            "split": SPLIT,
+            "split": split,
             "seed": seed,
             "question": problem["question"],
             "prompt": prompt,
@@ -295,7 +301,7 @@ def main() -> None:
 
     summary = summarize(records)
 
-    results_dir = PROJECT_ROOT / "results" / RUN_NAME
+    results_dir = PROJECT_ROOT / "results" / run_name
 
     write_json(
         results_dir / "summary.json",

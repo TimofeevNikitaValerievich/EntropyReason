@@ -74,6 +74,11 @@ def generate(
     max_new_tokens: int = MAX_NEW_TOKENS,
 ) -> GenerationResult:
 
+    print(
+    f"Generation budget: {max_new_tokens} tokens",
+    flush=True,
+    )
+
     messages = [
         {"role": "user", "content": prompt}
     ]

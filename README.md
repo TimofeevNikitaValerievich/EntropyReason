@@ -254,6 +254,135 @@ generation budget of 1,024 new tokens.
 | Mean generated tokens | 841.8 |
 | Mean generation time | 21.28 s |
 
+### Extended GSM8K Experiment
+
+The extended experiment evaluates 250 mathematical problems
+using a generation budget of 2,048 tokens.
+
+| Metric | Train | Validation |
+| --- | ---: | ---: |
+| Problems | 200 | 50 |
+| Correct | 145 | 33 |
+| Incorrect | 13 | 5 |
+| Incomplete | 41 | 12 |
+| Unparseable | 1 | 0 |
+| Accuracy | 72.5% | 66.0% |
+| Conditional accuracy | 91.8% | 86.8% |
+| Truncation rate | 20.5% | 24.0% |
+
+### Early Failure Prediction
+
+Early uncertainty was measured over a fixed generation prefix:
+
+$$
+\overline{H}_{256} =
+\frac{1}{256}\sum_{t=1}^{256}H_t
+$$
+
+![Early failure prediction](results/development_analysis/prefix_auc.png)
+
+*Figure 3. Predictive performance of mean entropy across
+different observation horizons.*
+
+Mean entropy over the first 256 tokens achieved a ROC-AUC
+of 0.7965 on the training subset and 0.7219 on the
+validation subset for predicting unsuccessful generation.
+
+However, ROC-AUC for distinguishing correct and incorrect
+completed responses was only 0.5576 on validation.
+
+This suggests that token-level entropy is more informative
+about overall generation failure than mathematical
+correctness alone.
+
+### Benefit of Additional Computation
+
+Increasing the generation budget from 1,024 to 2,048 tokens
+improved accuracy from 50% to 72.5% on training and from
+50% to 66% on validation.
+
+Among trajectories that remained unfinished at 1,024 tokens,
+lower early entropy was associated with a higher probability
+of successful continuation.
+
+![Continuation benefit](results/development_analysis/continuation_entropy.png)
+
+*Figure 4. Early entropy distributions grouped by the
+observed benefit of additional computation.*
+
+Using negative mean entropy as a continuation benefit score
+yielded ROC-AUC values of 0.7153 and 0.8173 on training
+and validation, respectively.
+
+### Predictive Models
+
+Logistic regression models were trained using different
+feature groups derived from the first 256 generated tokens.
+
+| Feature group | Failure ROC-AUC | Benefit ROC-AUC |
+| --- | ---: | ---: |
+| Question length | 0.5606 | 0.6154 |
+| Mean entropy | 0.7219 | 0.8173 |
+| Aggregate uncertainty | 0.7201 | 0.8173 |
+| Dynamic uncertainty | 0.7362 | 0.8846 |
+
+All reported model scores are validation results.
+
+Dynamic uncertainty features improved ROC-AUC, although
+the statistical reliability of this improvement remains
+to be established.
+
+### Uncertainty-Aware Adaptive Inference
+
+A preliminary adaptive policy allocates additional tokens
+to unfinished trajectories with sufficiently low early
+entropy:
+
+$$
+B(\overline{H}_{256}) =
+\begin{cases}
+2048, & \overline{H}_{256}\leq\tau,\\
+1024, & \overline{H}_{256}>\tau.
+\end{cases}
+$$
+
+The threshold is estimated from the training subset:
+
+$$
+\tau = 0.4096155604
+$$
+
+The policy is evaluated through offline simulation of
+recorded autoregressive trajectories.
+
+| Strategy | Validation accuracy | Mean tokens |
+| --- | ---: | ---: |
+| Fixed 1024 | 50.00% | 864.1 |
+| Fixed 2048 | 66.00% | 1158.9 |
+| Random allocation | 56.31% | 980.3 |
+| EntropyReason | 62.00% | 980.3 |
+
+Random allocation is evaluated in expectation at a matched
+expected computational cost.
+
+![Accuracy-computation trade-off](results/development_analysis/adaptive_tradeoff.png)
+
+*Figure 5. Accuracy and token consumption under different
+inference policies.*
+
+Relative to fixed-budget generation with 2,048 tokens,
+the proposed policy reduced token consumption by 15.41%,
+with a decrease of four percentage points in accuracy.
+
+At the same expected token cost, it outperformed random
+allocation by 5.69 percentage points.
+
+These results are preliminary and require independent
+held-out evaluation.
+
+The complete analysis is available in
+[development_analysis.ipynb](notebooks/development_analysis.ipynb).
+
 #### Token-Level Entropy
 
 ![Entropy trajectory](results/pilot_train_1024/entropy_first_problem.png)
@@ -350,6 +479,17 @@ than establish statistically reliable conclusions.
   but differently formatted responses.
 - GSM8K contamination in LLM pretraining cannot be ruled out.
 - Initial experiments are limited to one small language model.
+- Some GSM8K reference answers may be incorrect or ambiguous.
+  For example, `gsm8k_train_00474` has a reference answer
+  of 6, whereas the problem implies 12.
+- Strict answer extraction may reject repeated but identical
+  correct answers, as observed in `gsm8k_train_04729`.
+- Development-set results do not constitute independent
+  confirmation of the proposed hypotheses.
+- Offline token savings do not directly establish wall-clock
+  inference acceleration.
+- Each problem is evaluated using a single sampled trajectory,
+  limiting the assessment of generation variability.
 
 ## 7. Reproducibility
 
@@ -420,10 +560,6 @@ python -m pytest -v
 
 ### Project Structure
 
-### Project Structure
-
-### Project Structure
-
 ```text
 EntropyReason/
 ├── src/
@@ -431,16 +567,21 @@ EntropyReason/
 │   ├── uncertainty.py
 │   ├── math_dataset.py
 │   ├── evaluation.py
-│   └── collect_trajectories.py
+│   ├── collect_trajectories.py
+│   └── run_development.py
 ├── notebooks/
-│   └── pilot_analysis.ipynb
+│   ├── pilot_analysis.ipynb
+│   └── development_analysis.ipynb
 ├── tests/
 │   ├── test_uncertainty.py
 │   ├── test_math_dataset.py
 │   ├── test_evaluation.py
 │   └── test_collect_trajectories.py
 ├── results/
-│   └── pilot_train_1024/
+│   ├── pilot_train_1024/
+│   ├── main_train_2048/
+│   ├── main_validation_2048/
+│   └── development_analysis/
 ├── artifacts/
 ├── models/
 ├── data/

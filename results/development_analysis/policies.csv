@@ -1,0 +1,9 @@
+split,strategy,accuracy,mean_tokens
+train,Fixed 1024,0.5,862.725
+train,Fixed 2048,0.725,1185.465
+train,Random (matched expected cost),0.6053959843837144,1013.905
+train,Entropy policy,0.64,1013.905
+validation,Fixed 1024,0.5,864.1
+validation,Fixed 2048,0.66,1158.9
+validation,Random (matched expected cost),0.563066485753053,980.3000000000001
+validation,Entropy policy,0.62,980.3000000000001
