@@ -1,0 +1,8 @@
+{
+  "prefix": 256,
+  "low_budget": 1024,
+  "high_budget": 2048,
+  "entropy_threshold": 0.4096155603545459,
+  "dynamic_threshold": 0.47292149848695114,
+  "dynamic_status": "exploratory train-median threshold"
+}

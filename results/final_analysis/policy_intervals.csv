@@ -1,0 +1,11 @@
+strategy,metric,estimate,ci_low,ci_high
+EntropyReason,accuracy,0.63,0.53,0.73
+EntropyReason,delta_vs_1024,0.15,0.08,0.22
+EntropyReason,delta_vs_2048,-0.11,-0.17,-0.05
+EntropyReason,token_savings_vs_2048,0.13836971350613914,0.08872582376647062,0.18757382618030796
+EntropyReason,delta_vs_matched_random,0.024848668861261164,-0.028536850347949262,0.078249047485469
+Dynamic (exploratory),accuracy,0.66,0.56,0.75
+Dynamic (exploratory),delta_vs_1024,0.18,0.11,0.26
+Dynamic (exploratory),delta_vs_2048,-0.08,-0.14,-0.03
+Dynamic (exploratory),token_savings_vs_2048,0.1252472714870395,0.0764277479435777,0.17493331704318155
+Dynamic (exploratory),delta_vs_matched_random,0.04206014893413024,-0.01012853901576405,0.0934707325135915
