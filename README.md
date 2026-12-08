@@ -1,564 +1,374 @@
 # EntropyReason
 
-**Uncertainty-Aware Adaptive Reasoning in Large Language Models**
+**Early token-level uncertainty and adaptive computation in LLM reasoning**
 
-## 1. Research Motivation
+## Abstract
 
-Large language models can produce convincing but incorrect
-reasoning while exhibiting high token-level confidence.
+Can uncertainty measured early in a language model's reasoning trajectory predict the outcome of generation and help allocate additional computation? We investigate this question using Qwen3-0.6B and 350 distinct GSM8K problems, with separate training, validation and held-out test subsets. We compare token-level uncertainty statistics, eight logistic regression models and an entropy-based continuation policy. On 100 held-out problems, mean entropy over the first 256 tokens predicts protocol-level generation failure with ROC-AUC **0.668** (95% bootstrap CI: 0.538–0.791). A classifier incorporating dynamic uncertainty features achieves ROC-AUC **0.732**. The prespecified entropy policy consumes **13.84% fewer generated tokens** than the 2,048-token baseline, with accuracy decreasing from **74% to 63%**. Its point estimate exceeds random allocation at the same expected token cost, but the paired confidence interval includes zero. Thus, early uncertainty is informative, while the practical advantage of uncertainty-guided allocation remains inconclusive.
 
-EntropyReason investigates whether uncertainty signals observed
-during autoregressive generation can predict reasoning failures
-and improve the allocation of inference-time computational
-resources.
+## 1. Research questions
 
-The primary objective is to investigate the relationship between
-token-level uncertainty, answer correctness, and computational cost.
+1. Does early token-level uncertainty predict unsuccessful generation under a fixed token budget?
+2. Do dynamic uncertainty features provide predictive information beyond aggregated statistics?
+3. Among unfinished trajectories, can early uncertainty identify which ones benefit from additional tokens?
+4. Can a fixed uncertainty-aware continuation rule improve the accuracy–token-cost trade-off relative to random allocation?
 
-## 2. Research Hypotheses
+We do not fine-tune the language model. The uncertainty estimators and continuation policies are evaluated on its frozen pretrained weights.
 
-- **H1:** Token-level uncertainty metrics contain information
-  about the probability of reasoning failure.
-- **H2:** Temporal characteristics of uncertainty trajectories
-  provide additional predictive information beyond their
-  aggregate statistics.
-- **H3:** Uncertainty-aware adaptive inference can improve
-  the accuracy–computation trade-off compared with
-  fixed-budget generation strategies.
+## 2. Mathematical framework
 
-These hypotheses are subject to experimental validation.
-
-## 3. Mathematical Framework
-
-### Autoregressive Generation
-
-At generation step $t$, a language model estimates the conditional
-probability distribution of the next token:
+At generation step $t$, an autoregressive language model produces logits $z_{t,i}$ over $V$ output positions. The raw next-token probability distribution is
 
 $$
-p_{t,i} =
-P(X_t=i \mid x_1,\ldots,x_{t-1})
+p_{t,i}=\frac{\exp(z_{t,i})}{\sum_{j=1}^{V}\exp(z_{t,j})}.
 $$
 
-The probability distribution is obtained from the model logits
-using the softmax transformation:
+We compute five token-level metrics from the raw logits, before temperature scaling and sampling transformations:
+
+| Metric | Definition |
+| --- | --- |
+| Shannon entropy | $H_t=-\sum_i p_{t,i}\ln p_{t,i}$ |
+| Normalized entropy | $\widetilde H_t=H_t/\ln V$ |
+| Negative log-likelihood of sampled token $k_t$ | $S_t=-\ln p_{t,k_t}$ |
+| Maximum probability | $P_t^{\max}=\max_i p_{t,i}$ |
+| Top-two probability margin | $M_t=p_{t,(1)}-p_{t,(2)}$ |
+
+Entropy measures uncertainty over possible next tokens, not the probability of semantic or mathematical error. For a fixed output dimensionality, normalized entropy is redundant with Shannon entropy.
+
+### Early prediction
+
+The primary observation horizon is $K=256$ generated tokens. The mean entropy of this prefix is
 
 $$
-p_{t,i} =
-\frac{\exp(z_{t,i})}
-{\sum_{j=1}^{V}\exp(z_{t,j})}
+\overline H_K=\frac{1}{K}\sum_{t=1}^K H_t.
 $$
 
-where $V$ is the dimensionality of the model's output space.
-
-### Shannon Entropy
-
-Token-level uncertainty is measured using Shannon entropy:
+Dynamic features include the standard deviation, maximum, mean absolute adjacent change and the difference between the last and first 64-token mean entropies:
 
 $$
-H_t = -\sum_{i=1}^{V}p_{t,i}\ln p_{t,i}
+\sigma_H=\sqrt{\frac1K\sum_{t=1}^K(H_t-\overline H_K)^2},\qquad
+\Delta H=\frac1{K-1}\sum_{t=2}^K|H_t-H_{t-1}|.
 $$
 
-A generation of length $T$ produces an entropy trajectory:
-
 $$
-\mathbf{H}=(H_1,H_2,\ldots,H_T)
+H_{\mathrm{trend}}=\frac1{64}\sum_{t=193}^{256}H_t-\frac1{64}\sum_{t=1}^{64}H_t.
 $$
 
-Entropy measures uncertainty over possible next tokens,
-rather than the probability of semantic or mathematical error.
+We consider two binary prediction tasks:
 
-### Additional Uncertainty Metrics
+- **Failure:** predict any non-correct outcome by the 2,048-token budget.
+- **Gain:** among trajectories still active at 1,024 tokens, predict whether continuing to at most 2,048 tokens yields a correct answer.
 
-Normalized entropy:
+The predictors use only the first 256 tokens and/or the question length. Final sequence length, reference answer and final generation status are excluded from predictors.
 
-$$
-\widetilde{H}_t=\frac{H_t}{\ln V}
-$$
-
-Negative log-likelihood of the generated token $k_t$:
-
-$$
-S_t=-\ln p_{t,k_t}
-$$
-
-Maximum token probability:
-
-$$
-P_t^{\max}=\max_i p_{t,i}
-$$
-
-Top-two probability margin:
-
-$$
-M_t=p_{t,(1)}-p_{t,(2)}
-$$
-
-All metrics are computed from raw model logits before
-temperature scaling and sampling transformations.
-
-Normalized entropy is a rescaled version of Shannon entropy
-and does not provide independent information for a fixed vocabulary.
-
-### Reasoning Failure Prediction
-
-Let $\mathbf{x}$ denote the features extracted from an observed
-uncertainty trajectory.
-
-The proposed prediction task is formulated as:
-
-$$
-\widehat{r}(\mathbf{x}) =
-\widehat{P}(Y=1\mid\mathbf{x})
-$$
-
-where $Y=1$ represents an unsuccessful generation and
-$Y=0$ represents a completed generation with a correct answer.
-
-The incremental predictive value of uncertainty features
-will be evaluated against non-uncertainty baselines,
-including generated sequence length.
-
-### Adaptive Inference
-
-The long-term objective is to minimize the expected
-computational cost of an inference policy $\pi$:
-
-$$
-\min_{\pi}\mathbb{E}[C_{\pi}(X)]
-$$
-
-subject to:
-
-$$
-\mathbb{E}[A_{\pi}(X)]\geq A_{\min}
-$$
-
-where $C_{\pi}(X)$ represents computational cost,
-$A_{\pi}(X)$ indicates answer correctness, and
-$A_{\min}$ is the required accuracy.
-
-## 4. Experimental Methodology
-
-### Language Model
-
-Initial experiments use
-[Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B)
-with frozen pretrained weights.
+## 3. Experimental protocol
 
 | Parameter | Value |
 | --- | --- |
-| Model | Qwen3-0.6B |
-| Precision | BF16 on supported hardware |
-| Quantization | None |
+| Language model | [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) |
+| Precision | BF16, no integer quantization |
 | Thinking mode | Enabled |
-| Temperature | 0.6 |
-| Top-p | 0.95 |
-| Top-k | 20 |
-| Random seed | 42 for the initial demo |
+| Temperature / top-p / top-k | 0.6 / 0.95 / 20 |
+| Low / high token budget | 1,024 / 2,048 |
+| Primary observation horizon | 256 tokens |
+| Base seed | 42; deterministic per-problem seeds |
+| Hardware | NVIDIA RTX 3050 Laptop GPU |
 
-### Dataset
+The dataset is [GSM8K](https://github.com/openai/grade-school-math). Training and validation are sampled from its original training split, while test is sampled from its original test split. These splits are used for studying the LLM and fitting the auxiliary classifiers, not for LLM fine-tuning.
 
-The initial experiments use
-[GSM8K](https://github.com/openai/grade-school-math),
-a benchmark of multi-step mathematical word problems.
+| Split | Problems | Role |
+| --- | ---: | --- |
+| Train | 200 | Feature and model development; threshold estimation |
+| Validation | 50 | Development-set comparison |
+| Test | 100 | Held-out evaluation |
 
-| Split | Number of problems |
-| --- | ---: |
-| Training | 200 |
-| Validation | 50 |
-| Test | 100 |
-| Total | 350 |
+One sampled trajectory per problem is recorded. Model file and source-code SHA-256 hashes, hardware and software configurations agree between the three main runs; task identifiers are disjoint. The ten pilot problems are part of Train, not ten additional independent observations.
 
-Training and validation subsets are sampled from the original
-GSM8K training split. The test subset is sampled from the
-original test split.
+### Answer evaluation
 
-These subsets are intended for training and evaluating the
-failure prediction model, not for fine-tuning Qwen3.
+The model is instructed to place its final numerical answer in `\boxed{}` after reasoning. The evaluator separates the reasoning and final response using token IDs, checks for EOS, extracts one numerical boxed answer and compares it exactly using decimal arithmetic.
 
-Reference solutions are excluded from LLM prompts.
-
-### Answer Evaluation
-
-The evaluator separates reasoning content from the final response
-and extracts a numerical answer from a LaTeX `\boxed{}` expression.
-
-Numerical answers are compared using exact decimal arithmetic.
-
-| Status | Definition |
+| Status | Meaning |
 | --- | --- |
-| `correct` | Completed generation with a correct answer |
-| `incorrect` | Completed generation with an incorrect answer |
-| `incomplete` | Generation stopped without an EOS token |
-| `unparseable` | Completed generation without a valid extracted answer |
+| `correct` | EOS-terminated response with a valid matching numerical answer |
+| `incorrect` | EOS-terminated response with a valid non-matching numerical answer |
+| `incomplete` | Generation stopped without EOS |
+| `unparseable` | EOS-terminated response without a valid extracted final answer |
 
-The evaluation protocol distinguishes mathematical answer
-correctness from generation completeness and format compliance.
+Overall accuracy counts only `correct` as success; conditional accuracy is calculated among `correct` and `incorrect` cases. Individual reasoning steps are not verified. Thus, failure is a protocol-level outcome, not a pure mathematical error label.
 
-Individual reasoning steps are not verified.
+## 4. Pilot and development experiments
 
-## 5. Experimental Results
+The ten-task pilot at 1,024 tokens obtained seven correct and three incomplete generations. Mean generation length was 841.8 tokens. The first 256 tokens' mean entropy perfectly separated the two groups in this small pilot (ROC-AUC 1.0), motivating the 256-token observation horizon. This was exploratory, not an independent estimate of generalization.
 
-### Preliminary Single-Problem Experiment
+![Entropy trajectory of a successful generation](results/pilot_train_1024/entropy_first_problem.png)
 
-The initial experiment investigated token-level entropy during
-the solution of a simple arithmetic word problem involving
-a percentage discount followed by sales tax.
+*Figure 1. Token-level entropy for the first pilot problem.*
 
-The reference answer was:
+![Early entropy in the pilot](results/pilot_train_1024/pilot_entropy_comparison.png)
 
-$$
-120(1-0.2)(1+0.1)=105.6
-$$
+*Figure 2. Exploratory pilot analysis.*
 
-| Metric | Observed value |
-| --- | ---: |
-| Generated tokens | 512 |
-| Output dimensionality | 151,936 |
-| Mean entropy | 0.3617 nats |
-| Maximum entropy | 2.1720 nats |
-| Peak allocated GPU memory | 1.49 GiB |
-| Generation budget reached | Yes |
+Increasing the budget to 2,048 tokens on the development data improved accuracy from 50% to 72.5% on Train and from 50% to 66% on Validation. Among unfinished trajectories, lower early entropy was associated with more successful continuations. The prefix token IDs and entropy values of all ten pilot cases match the corresponding extended-run prefixes, supporting (but not proving universally) offline budget replay.
 
-The model obtained the correct numerical result within
-its reasoning but continued generating verification steps
-until the token budget was exhausted.
+![Continuation benefit on development data](results/development_analysis/continuation_entropy.png)
 
-This observation illustrates a potential source of
-computational inefficiency in reasoning models.
+*Figure 3. Early uncertainty grouped by continuation outcome.*
 
-However, a single generation cannot establish whether
-uncertainty signals predict reasoning failures or whether
-early termination would preserve answer accuracy.
+## 5. Held-out results
 
-This experiment preceded the standardized answer evaluation
-protocol and is not included in the benchmark results.
+### Generation outcomes
 
-### GSM8K Pilot Experiment
+| Metric | Train | Validation | Test |
+| --- | ---: | ---: | ---: |
+| Problems | 200 | 50 | 100 |
+| Correct | 145 | 33 | 74 |
+| Incorrect | 13 | 5 | 8 |
+| Incomplete | 41 | 12 | 18 |
+| Unparseable | 1 | 0 | 0 |
+| Accuracy | 72.5% | 66.0% | 74.0% |
+| Conditional accuracy | 91.8% | 86.8% | 90.2% |
+| Mean generated tokens | 1185.47 | 1158.90 | 1172.80 |
+| Mean measured generation time (s) | 37.02 | 34.95 | 35.26 |
 
-A pilot experiment was conducted on ten problems from
-the GSM8K training subset using Qwen3-0.6B with a
-generation budget of 1,024 new tokens.
+Across the three splits, incomplete generations consistently exhibit higher mean early entropy than correct generations. Test means are 0.3529, 0.3806 and 0.4384 nats for correct, incorrect and incomplete outcomes, respectively.
 
-| Metric | Observed value |
-| --- | ---: |
-| Evaluated problems | 10 |
-| Correct answers | 7 |
-| Incorrect answers | 0 |
-| Incomplete generations | 3 |
-| Unparseable answers | 0 |
-| Overall accuracy | 70% |
-| Conditional accuracy | 100% |
-| Truncation rate | 30% |
-| Mean generated tokens | 841.8 |
-| Mean generation time | 21.28 s |
+### Early entropy as a predictor
 
-### Extended GSM8K Experiment
+| Target on Test | N | ROC-AUC | 95% bootstrap CI |
+| --- | ---: | ---: | --- |
+| Failure at 1,024 tokens | 100 | 0.6995 | [0.5973, 0.7985] |
+| Failure at 2,048 tokens | 100 | 0.6684 | [0.5379, 0.7905] |
+| Incorrect among completed parsed answers | 82 | 0.5490 | [0.3581, 0.7365] |
+| Gain among unfinished trajectories | 50 | 0.5962 | [0.4391, 0.7500] |
 
-The extended experiment evaluates 250 mathematical problems
-using a generation budget of 2,048 tokens.
+For gain, the score is negative mean entropy; for failure, it is positive mean entropy. Intervals use 5,000 stratified bootstrap replicates. The results support an association with overall generation failure, but do not establish reliable detection of mathematical error alone or reliable ranking of continuation benefit.
 
-| Metric | Train | Validation |
-| --- | ---: | ---: |
-| Problems | 200 | 50 |
-| Correct | 145 | 33 |
-| Incorrect | 13 | 5 |
-| Incomplete | 41 | 12 |
-| Unparseable | 1 | 0 |
-| Accuracy | 72.5% | 66.0% |
-| Conditional accuracy | 91.8% | 86.8% |
-| Truncation rate | 20.5% | 24.0% |
+![Held-out entropy ROC-AUC](results/final_analysis/entropy_auc.png)
 
-### Early Failure Prediction
+*Figure 4. Held-out predictive performance and bootstrap confidence intervals.*
 
-Early uncertainty was measured over a fixed generation prefix:
+### Logistic regression and feature ablation
 
-$$
-\overline{H}_{256} =
-\frac{1}{256}\sum_{t=1}^{256}H_t
-$$
+Four feature groups are compared for both prediction tasks (eight L2-regularized logistic regressions in total). Standardization and fitting use Train only. No hyperparameter search is performed. Failure uses 200 training and 100 test observations; Gain uses 93 training and 50 test observations.
 
-![Early failure prediction](results/development_analysis/prefix_auc.png)
+| Group | Features |
+| --- | --- |
+| Length | Number of characters in the question |
+| Entropy | Mean prefix entropy |
+| Aggregate | Length, mean entropy, mean NLL, mean maximum probability, mean probability margin |
+| Dynamic | Aggregate plus entropy standard deviation, maximum, adjacent change and trend |
 
-*Figure 3. Predictive performance of mean entropy across
-different observation horizons.*
+The logistic regression model is $\widehat P(Y=1\mid\mathbf{x})=\sigma(\mathbf{w}^\top\mathbf{x}+b)$, where $\sigma(z)=(1+e^{-z})^{-1}$.
 
-Mean entropy over the first 256 tokens achieved a ROC-AUC
-of 0.7965 on the training subset and 0.7219 on the
-validation subset for predicting unsuccessful generation.
+| Feature group | Failure ROC-AUC | Failure AP | Gain ROC-AUC | Gain AP |
+| --- | ---: | ---: | ---: | ---: |
+| Length | 0.6299 | 0.4015 | 0.5673 | 0.5999 |
+| Entropy | 0.6684 | 0.5027 | 0.5962 | 0.6082 |
+| Aggregate | 0.7048 | 0.5120 | 0.5994 | 0.6145 |
+| Dynamic | **0.7318** | **0.5380** | **0.6458** | **0.6608** |
 
-However, ROC-AUC for distinguishing correct and incorrect
-completed responses was only 0.5576 on validation.
+AP denotes average precision. The dynamic group achieves the best point estimates. However, the paired 95% bootstrap intervals for its ROC-AUC improvement over Aggregate include zero for both tasks: Failure +0.0270 [−0.0146, +0.0712]; Gain +0.0465 [−0.0337, +0.1330]. The incremental value of dynamics is therefore promising, not conclusively established.
 
-This suggests that token-level entropy is more informative
-about overall generation failure than mathematical
-correctness alone.
+![ROC and precision-recall curves](results/final_analysis/classifier_curves.png)
 
-### Benefit of Additional Computation
+*Figure 5. Held-out classifier comparison.*
 
-Increasing the generation budget from 1,024 to 2,048 tokens
-improved accuracy from 50% to 72.5% on training and from
-50% to 66% on validation.
+## 6. Adaptive inference policy
 
-Among trajectories that remained unfinished at 1,024 tokens,
-lower early entropy was associated with a higher probability
-of successful continuation.
-
-![Continuation benefit](results/development_analysis/continuation_entropy.png)
-
-*Figure 4. Early entropy distributions grouped by the
-observed benefit of additional computation.*
-
-Using negative mean entropy as a continuation benefit score
-yielded ROC-AUC values of 0.7153 and 0.8173 on training
-and validation, respectively.
-
-### Predictive Models
-
-Logistic regression models were trained using different
-feature groups derived from the first 256 generated tokens.
-
-| Feature group | Failure ROC-AUC | Benefit ROC-AUC |
-| --- | ---: | ---: |
-| Question length | 0.5606 | 0.6154 |
-| Mean entropy | 0.7219 | 0.8173 |
-| Aggregate uncertainty | 0.7201 | 0.8173 |
-| Dynamic uncertainty | 0.7362 | 0.8846 |
-
-All reported model scores are validation results.
-
-Dynamic uncertainty features improved ROC-AUC, although
-the statistical reliability of this improvement remains
-to be established.
-
-### Uncertainty-Aware Adaptive Inference
-
-A preliminary adaptive policy allocates additional tokens
-to unfinished trajectories with sufficiently low early
-entropy:
+At token 1,024, continue only unfinished trajectories satisfying the frozen entropy criterion:
 
 $$
-B(\overline{H}_{256}) =
-\begin{cases}
-2048, & \overline{H}_{256}\leq\tau,\\
-1024, & \overline{H}_{256}>\tau.
+B(\overline H_{256})=\begin{cases}
+2048,&\overline H_{256}\leq\tau,\\
+1024,&\overline H_{256}>\tau.
 \end{cases}
 $$
 
-The threshold is estimated from the training subset:
+The threshold $\tau=0.4096155603545459$ is the median early entropy among unfinished training trajectories and was fixed before test evaluation.
+
+The secondary Dynamic policy uses the Gain classifier and continues if its predicted probability reaches the median training prediction (approximately 0.4729215). This exact threshold rule was not documented before the test experiment, so its policy comparison is exploratory, even though its fitting and threshold estimation use Train alone.
+
+### Offline evaluation
+
+For problem $i$, let $a_i$ denote success by the low budget, $g_i$ additional success if continued, $c_i$ low-budget token cost, $e_i$ additional token cost and $d_i$ the continuation decision. Then
 
 $$
-\tau = 0.4096155604
+A=\frac1N\sum_{i=1}^{N}(a_i+d_i g_i),\qquad
+C=\frac1N\sum_{i=1}^{N}(c_i+d_i e_i).
 $$
 
-The policy is evaluated through offline simulation of
-recorded autoregressive trajectories.
+A cost-matched random policy continues unfinished problems with probability $q=\sum_i d_i e_i/\sum_i e_i$. Its expected accuracy is $\overline a+q\overline g$. This is an offline reference matched in expected cost on the evaluated cohort, not a deployable cost guarantee.
 
-| Strategy | Validation accuracy | Mean tokens |
+| Strategy | Test accuracy | Mean generated tokens |
 | --- | ---: | ---: |
-| Fixed 1024 | 50.00% | 864.1 |
-| Fixed 2048 | 66.00% | 1158.9 |
-| Random allocation | 56.31% | 980.3 |
-| EntropyReason | 62.00% | 980.3 |
+| Fixed 1024 | 48.00% | 859.91 |
+| Fixed 2048 | 74.00% | 1172.80 |
+| Random matched to EntropyReason | 60.52% | 1010.52 |
+| EntropyReason | 63.00% | 1010.52 |
+| Random matched to Dynamic | 61.79% | 1025.91 |
+| Dynamic (exploratory) | 66.00% | 1025.91 |
 
-Random allocation is evaluated in expectation at a matched
-expected computational cost.
+Of 50 unfinished test trajectories, the entropy policy continues 27 and obtains 15 additional correct answers; the full-budget policy obtains 26 additional correct answers.
 
-![Accuracy-computation trade-off](results/development_analysis/adaptive_tradeoff.png)
+![Adaptive inference trade-off](results/final_analysis/adaptive_tradeoff.png)
 
-*Figure 5. Accuracy and token consumption under different
-inference policies.*
+*Figure 6. Held-out offline accuracy–token-cost comparison.*
 
-Relative to fixed-budget generation with 2,048 tokens,
-the proposed policy reduced token consumption by 15.41%,
-with a decrease of four percentage points in accuracy.
+### Paired statistical comparison
 
-At the same expected token cost, it outperformed random
-allocation by 5.69 percentage points.
+Confidence intervals use 10,000 paired bootstrap resamples of complete test problem records, with random allocation cost matching recomputed within each resample. Fixed trained models and thresholds are not refitted. Intervals are not adjusted for multiple exploratory comparisons.
 
-These results are preliminary and require independent
-held-out evaluation.
+| Comparison | EntropyReason (95% CI) | Dynamic, exploratory (95% CI) |
+| --- | --- | --- |
+| Relative token savings vs. Fixed 2048 | 13.84% [8.87%, 18.76%] | 12.52% [7.64%, 17.49%] |
+| Accuracy difference vs. Fixed 2048 | −11 pp [−17, −5] | −8 pp [−14, −3] |
+| Accuracy difference vs. matched random | +2.48 pp [−2.85, +7.82] | +4.21 pp [−1.01, +9.35] |
 
-The complete analysis is available in
-[development_analysis.ipynb](notebooks/development_analysis.ipynb).
+The adaptive rules reduce generated tokens, but at the cost of lower accuracy relative to full-budget generation. Neither establishes superiority to its cost-matched random baseline at the reported confidence level. Token savings are simulated; no wall-clock acceleration is claimed.
 
-#### Token-Level Entropy
+## 7. Discussion and conclusion
 
-![Entropy trajectory](results/pilot_train_1024/entropy_first_problem.png)
+The main finding is that early token-level uncertainty generalizes as a modest predictor of protocol-level reasoning failure, especially in the presence of unfinished generations. It is not a reliable stand-alone detector of incorrect mathematics. Predicting whether more computation will help is a distinct, harder problem.
 
-*Figure 1. Shannon entropy during a successful generation.*
+Dynamic uncertainty features improve point estimates of classifier performance, but the paired analysis cannot rule out zero incremental benefit. The frozen entropy policy achieves a clear token–accuracy trade-off rather than an established accuracy-preserving speedup. Its estimated advantage over cost-matched random allocation decreases from 5.69 percentage points on Validation to 2.48 on Test, highlighting the importance of independent evaluation.
 
-#### Uncertainty and Generation Outcomes
+The primary research objective is therefore partially supported: uncertainty signals are informative, but the proposed adaptive allocation rule has not demonstrated a statistically conclusive practical advantage. Future work should investigate stronger continuation predictors and benchmark the online prototype on new held-out problems, rather than tune against this already evaluated test set.
 
-Sequence-level uncertainty statistics were compared
-between successful and incomplete generations.
+### Limitations
 
-| Metric | Correct | Incomplete |
-| --- | ---: | ---: |
-| Number of observations | 7 | 3 |
-| Mean entropy | 0.3081 | 0.4723 |
-| Mean maximum entropy | 2.4529 | 2.8106 |
-| Mean entropy standard deviation | 0.4480 | 0.5878 |
-| Mean absolute entropy change | 0.3459 | 0.4295 |
-| Mean maximum token probability | 0.8891 | 0.8408 |
+- One small language model, one mathematical benchmark and one sampled trajectory per problem.
+- GSM8K pretraining contamination cannot be ruled out.
+- The strict numerical parser can reject correct answers with different formatting. For example, `gsm8k_train_04729` contains repeated identical boxed answers.
+- Reference labels may be incorrect or ambiguous. Development example `gsm8k_train_00474` has reference 6, whereas the wording implies 12. Original labels are retained.
+- Only eight incorrect completed test responses are available, limiting statistical precision for mathematical-error detection.
+- The token-budget comparison assumes prefix consistency; ten pilot matches support this assumption but do not prove it for every generation.
+- Offline generated-token cost does not measure FLOPs, memory, or actual end-to-end adaptive inference latency.
+- Bootstrap intervals condition on the trained models and observed evaluation protocol; they do not capture all sources of training or sampling uncertainty.
 
-To investigate early failure prediction, uncertainty was
-also evaluated over a fixed prefix of the generation:
+## Online inference prototype
 
-$$
-\overline{H}_k = \frac{1}{k}\sum_{t=1}^{k} H_t
-$$
+The frozen entropy policy is implemented in
+[`src/adaptive_inference.py`](src/adaptive_inference.py). Unlike offline
+replay, it can stop the actual generation loop at 1,024 new tokens.
+The pretrained model is unchanged.
 
-![Early uncertainty analysis](results/pilot_train_1024/pilot_entropy_comparison.png)
+The prototype observes raw next-token logits through a forward hook,
+computes Shannon entropy in FP32 for the first 256 generated tokens,
+and uses a custom stopping criterion. It retains only scalar entropy
+measurements rather than the full logit trajectory. EOS always takes
+precedence over a policy stop. Continuation uses the existing KV cache
+within a single generation call; no prefix is regenerated.
 
-*Figure 2. Mean entropy over the first 256 tokens and
-exploratory ROC-AUC across generation prefixes.*
+The default policy uses the frozen threshold of 0.4096155603545459 nats
+and the 1,024/2,048 token budgets from the held-out study. The prototype
+is intended for single-sequence Qwen3-0.6B mathematical reasoning under
+the original sampling configuration. The threshold is not established
+for other models, prompts, or decoding settings. A policy-stopped
+response may be incomplete and must not be presented as a verified answer.
 
-| Observed prefix | ROC-AUC |
-| --- | ---: |
-| Full generation | 0.7143 |
-| First 128 tokens | 0.8095 |
-| First 256 tokens | 1.0000 |
-| First 384 tokens | 0.9524 |
-
-Mean entropy over the first 256 tokens perfectly separated
-successful and incomplete generations within the pilot sample.
-
-However, this result is exploratory. The sample contains
-only ten observations, all observed failures are truncations,
-and prefix lengths were explored after observing outcomes.
-
-No conclusions regarding out-of-sample predictive performance
-or mathematical error detection can yet be drawn.
-
-#### Preliminary Findings
-
-- Incomplete generations exhibited higher average uncertainty.
-- Early uncertainty signals may contain information about
-  subsequent generation failure.
-- Two of the three incomplete generations contained the
-  reference numerical answer within their reasoning.
-- Additional reasoning does not necessarily produce a
-  successful final response within a fixed token budget.
-
-The pilot motivates a larger experiment with a higher
-generation budget and independent evaluation subsets.
-
-The complete exploratory analysis is available in
-[pilot_analysis.ipynb](notebooks/pilot_analysis.ipynb).
-
-Experimental metadata:
-[configuration](results/pilot_train_1024/manifest.json) and
-[summary](results/pilot_train_1024/summary.json).
-
-
-#### Example Entropy Trajectory
-
-![Entropy trajectory of the first pilot problem](results/pilot_train_1024/entropy_first_problem.png)
-
-*Figure 1. Token-level Shannon entropy for the first problem
-in the pilot subset.*
-
-The experimental configuration and numerical results are
-available in:
-
-- [Experiment configuration](results/pilot_train_1024/manifest.json)
-- [Experimental summary](results/pilot_train_1024/summary.json)
-
-The pilot experiment is intended to validate the experimental
-pipeline and identify methodological limitations rather
-than establish statistically reliable conclusions.
-
-## 6. Limitations
-
-- Token-level uncertainty is not equivalent to semantic uncertainty.
-- A low-entropy generation can contain incorrect reasoning.
-- High entropy can reflect multiple valid linguistic alternatives.
-- Strict answer extraction may reject mathematically valid
-  but differently formatted responses.
-- GSM8K contamination in LLM pretraining cannot be ruled out.
-- Initial experiments are limited to one small language model.
-- Some GSM8K reference answers may be incorrect or ambiguous.
-  For example, `gsm8k_train_00474` has a reference answer
-  of 6, whereas the problem implies 12.
-- Strict answer extraction may reject repeated but identical
-  correct answers, as observed in `gsm8k_train_04729`.
-- Development-set results do not constitute independent
-  confirmation of the proposed hypotheses.
-- Offline token savings do not directly establish wall-clock
-  inference acceleration.
-- Each problem is evaluated using a single sampled trajectory,
-  limiting the assessment of generation variability.
-
-## 7. Reproducibility
-
-### Environment
-
-- Python 3.12
-- PyTorch with CUDA support
-- Hugging Face Transformers
-- Matplotlib
-- pytest
-- NumPy
-- pandas
-- scikit-learn
-- Jupyter
-
-Create a virtual environment and activate it.
-
-Install the CUDA-enabled PyTorch build:
+After installing the dependencies and downloading the local model as
+specified below, run:
 
 ```bash
-python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
+python src/adaptive_inference.py
 ```
 
-Install the remaining dependencies:
+To provide a new question, optionally supply an exact numerical reference:
 
 ```bash
+python src/adaptive_inference.py --question "What is 15 percent of 240?" --reference-answer 36
+```
+
+To compare adaptive and fixed-budget generation on the same question
+and random seed:
+
+```bash
+python src/adaptive_inference.py --mode compare --question "What is 15 percent of 240?" --reference-answer 36 --seed 42
+```
+
+The comparison reports token counts, stopping reasons, wall-clock
+generation times, peak allocated GPU memory and token-prefix agreement.
+The fixed-budget modes do not collect full logit trajectories either.
+Single-run timings are diagnostics, not a statistically reliable latency
+benchmark. The published accuracy and token savings above remain results
+of offline replay, not measurements from this online implementation.
+
+### Online Prototype Verification
+
+The online implementation was verified using two selected
+GSM8K test problems representing both branches of the
+adaptive policy.
+
+All strategies were executed using identical prompts,
+sampling parameters, and random seeds.
+
+| Problem | Strategy | Tokens | Time (s) | Status |
+| --- | --- | ---: | ---: | --- |
+| 00004 | Fixed 1024 | 1024 | 26.24 | Incomplete |
+| 00004 | Fixed 2048 | 1684 | 48.33 | Correct |
+| 00004 | EntropyReason | 1024 | 26.45 | Incomplete |
+| 00014 | Fixed 1024 | 1024 | 26.08 | Incomplete |
+| 00014 | Fixed 2048 | 1629 | 45.27 | Correct |
+| 00014 | EntropyReason | 1629 | 46.29 | Correct |
+
+Both adaptive generations matched the corresponding
+fixed-budget token prefixes exactly.
+
+The implementation reproduced the expected policy decisions:
+early termination for the first problem and successful
+continuation for the second.
+
+For the first problem, adaptive termination reduced token
+consumption by 39.19% and observed generation time by 45.27%,
+at the cost of losing a correct final answer.
+
+For the second problem, the controller preserved the correct
+answer with approximately 2.25% observed time overhead.
+
+These selected cases validate the functionality of the
+online prototype. They do not constitute an independent
+accuracy evaluation or a statistically reliable latency
+benchmark.
+
+## 8. Reproducibility
+
+Python 3.12.6, PyTorch 2.9.1+cu128, Transformers 4.57.6 were used for data collection. The analysis uses NumPy, pandas, scikit-learn, Matplotlib and Jupyter. SHA-256 manifests record the model and code versions used for the experiments.
+
+Create and activate a virtual environment (Windows PowerShell):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
 python -m pip install -r requirements.txt
 ```
-### Run the Pilot Experiment
 
-```bash
-python src/collect_trajectories.py
-```
-
-Experimental observations are saved after each generation.
-Interrupted experiments can be resumed provided that the
-model, dataset, source code, and run configuration remain
-unchanged.
-
-Aggregated results and figures are stored in `results/`.
-
-### Model and Dataset Setup
-
-Download the model files from the
-[Qwen3-0.6B repository](https://huggingface.co/Qwen/Qwen3-0.6B/tree/main)
-and place them in `models/Qwen3-0.6B/`.
-
-Download the original GSM8K `train.jsonl` and `test.jsonl`
-files into `data/raw/gsm8k/`.
-
-Prepare the experimental subsets:
+Download all model weight, configuration and tokenizer files from the [official model repository](https://huggingface.co/Qwen/Qwen3-0.6B/tree/main) to `models/Qwen3-0.6B/`. Place [GSM8K train and test JSONL files](https://github.com/openai/grade-school-math/tree/master/grade_school_math/data) in `data/raw/gsm8k/`.
 
 ```bash
 python src/math_dataset.py
-```
-
-Run the inference demonstration:
-
-```bash
 python src/inference.py
-```
-
-Run the unit tests:
-
-```bash
 python -m pytest -v
+python src/run_development.py
+python src/run_test.py
 ```
 
-### Project Structure
+The original pilot was collected with the earlier source revision. To reproduce it exactly, use that revision and its manifest; the current collector's configuration check intentionally prevents incompatible resumption.
+
+The executed notebooks and numerical outputs are published:
+
+- [Pilot analysis](notebooks/pilot_analysis.ipynb)
+- [Development analysis](notebooks/development_analysis.ipynb)
+- [Held-out analysis](notebooks/final_analysis.ipynb)
+- [Classifier results](results/final_analysis/models.csv)
+- [Entropy ROC-AUC intervals](results/final_analysis/entropy_auc.csv)
+- [Policy comparisons](results/final_analysis/policies.csv)
+- [Paired policy confidence intervals](results/final_analysis/policy_intervals.csv)
+- [Policy configuration](results/final_analysis/policy_config.json)
+- [Test experiment manifest](results/final_analysis/test_manifest.json)
+
+To rerun the analysis, retain or regenerate the recorded experiment directories under `artifacts/experiments/`. The final notebook can also read the three experiment ZIP archives placed at the project root. Model weights, raw datasets and full recorded generations are not committed. The results tables and notebook outputs can be inspected without downloading the model.
 
 ```text
 EntropyReason/
@@ -568,45 +378,38 @@ EntropyReason/
 │   ├── math_dataset.py
 │   ├── evaluation.py
 │   ├── collect_trajectories.py
-│   └── run_development.py
+│   ├── run_development.py
+│   ├── run_test.py
+│   └── adaptive_inference.py
 ├── notebooks/
 │   ├── pilot_analysis.ipynb
-│   └── development_analysis.ipynb
+│   ├── development_analysis.ipynb
+│   └── final_analysis.ipynb
 ├── tests/
 │   ├── test_uncertainty.py
 │   ├── test_math_dataset.py
 │   ├── test_evaluation.py
-│   └── test_collect_trajectories.py
+│   ├── test_collect_trajectories.py
+│   └── test_adaptive_inference.py
 ├── results/
 │   ├── pilot_train_1024/
 │   ├── main_train_2048/
 │   ├── main_validation_2048/
-│   └── development_analysis/
-├── artifacts/
-├── models/
-├── data/
+│   ├── main_test_2048/
+│   ├── development_analysis/
+│   └── final_analysis/
+├── artifacts/                # Local trajectories
+├── models/                   # Local model files
+├── data/                     # Local datasets
 ├── requirements.txt
 ├── .gitignore
 └── README.md
 ```
 
-Model weights, local datasets, and intermediate artifacts
-are excluded from version control.
+## References
 
-
-## 8. References
-
-1. Kuhn et al. (2023).
-   [Semantic Uncertainty: Linguistic Invariances for Uncertainty Estimation in Natural Language Generation](https://arxiv.org/abs/2302.09664).
-
-2. Farquhar et al. (2024).
-   [Detecting Hallucinations in Large Language Models Using Semantic Entropy](https://doi.org/10.1038/s41586-024-07421-0).
-
-3. Snell et al. (2024).
-   [Scaling LLM Test-Time Compute Optimally Can Be More Effective than Scaling Parameters for Reasoning](https://arxiv.org/abs/2408.03314).
-
-4. Cobbe et al. (2021).
-   [Training Verifiers to Solve Math Word Problems](https://arxiv.org/abs/2110.14168).
-
-5. Yang et al. (2025).
-   [Qwen3 Technical Report](https://arxiv.org/abs/2505.09388).
+1. Kuhn et al. (2023). [Semantic Uncertainty: Linguistic Invariances for Uncertainty Estimation in Natural Language Generation](https://arxiv.org/abs/2302.09664).
+2. Farquhar et al. (2024). [Detecting Hallucinations in Large Language Models Using Semantic Entropy](https://doi.org/10.1038/s41586-024-07421-0).
+3. Snell et al. (2024). [Scaling LLM Test-Time Compute Optimally Can be More Effective than Scaling Parameters for Reasoning](https://arxiv.org/abs/2408.03314).
+4. Cobbe et al. (2021). [Training Verifiers to Solve Math Word Problems](https://arxiv.org/abs/2110.14168).
+5. Yang et al. (2025). [Qwen3 Technical Report](https://arxiv.org/abs/2505.09388).
